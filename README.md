@@ -1,40 +1,28 @@
 # auto-SR: Automated Scoring of Story Retelling
 
-Automated scoring of story-retelling (narrative discourse) performance using
-sentence-embedding semantic similarity, as described in:
+Code for the automated measures of story retelling described in:
 
-> Yoo, Y. R., Lim, Y., & Sung, J. E. (2026). Automated Scoring of Semantic Recall and Temporal Organization in Aphasic Story Retelling Using Language Model Embeddings
-> *American Journal of Speech-Language Pathology*. [add DOI/volume once available]
+> Yoo, Y. R., Lim, Y., & Sung, J. E. *Automated scoring of semantic recall and segment-level correspondence in aphasic story retelling using language model embeddings*. Manuscript submitted for publication.
 
-Given (1) the original story text and (2) a person's retelling transcript,
-this tool computes two automated outcome measures:
+The approach is adapted from Herrmann (2025). Given the original story and a transcript of a person's retelling, the code returns two types of measures:
 
-- **ORS (Overall Recall Score)** — how much of the story's content was
-  recalled *somewhere* in the retelling, regardless of order.
-- **OORS (Original-Order Recall Score)** — how well the story's original
-  temporal sequence was preserved during recall.
+| Measure | What it shows | How it is calculated |
+| --- | --- | --- |
+| **Overall Recall Score (ORS)** | How much of the story is recalled, wherever it appears in the retelling | Average of the highest value in each row (story segment) of the similarity matrix |
+| **Segment-level correspondence values** | Where along the story the correspondence between the story and the recall weakens | The diagonal values of the similarity matrix, one for each story segment |
 
-and produces a semantic similarity matrix heatmap (and, for batches of
-participants, a serial-position plot across story segments).
-
-This is a research tool intended to support discourse assessment research
-and is **not** a clinical diagnostic instrument.
+This is a research tool, **not** a clinical diagnostic instrument.
 
 ## How it works
 
-1. **Segmentation** — the story and the recall transcript are each split
-   into 10 overlapping word-based segments (20% overlap), following
-   Herrmann (2025).
-2. **Embedding** — each segment is encoded into a 768-dimensional vector
-   using the Language-agnostic BERT Sentence Embedding model, LaBSE
-   (Feng et al., 2022), which supports 100+ languages.
-3. **Similarity matrix** — pairwise Spearman correlations between all
-   story-segment and recall-segment embeddings are computed and
-   Fisher z-transformed, producing a 10 × 10 matrix.
-4. **Outcome measures** — ORS is the average of each row's maximum value;
-   OORS is the average of the matrix diagonal.
+1. **Segmentation.** The story and the recall are each divided into 10 segments of approximately equal length, based on the number of space-delimited words, with a 20% overlap between adjacent segments.
+2. **Sentence embedding.** Each segment is encoded into a 768-dimensional vector with LaBSE (Feng et al., 2022; Hugging Face model `sentence-transformers/LaBSE`).
+3. **Similarity matrix.** Spearman correlations are calculated between all story and recall segments and transformed to Fisher's *z*, giving a 10 × 10 matrix (rows: story segments, columns: recall segments).
+4. **Measures.** ORS and the 10 segment-level correspondence values are taken from this matrix.
 
 ## Installation
+
+Requires Python 3.9 or later.
 
 ```bash
 git clone https://github.com/NableHeaRo/automated-story-retelling-scoring.git
@@ -42,46 +30,15 @@ cd automated-story-retelling-scoring
 pip install -r requirements.txt
 ```
 
-Requires Python 3.9+. The first run will download the LaBSE model
-(~1.8 GB) from Hugging Face, so an internet connection is needed the
-first time.
+The first run downloads the LaBSE model (about 1.8 GB) from Hugging Face.
 
 ## Usage
 
-> The files under `examples/` are placeholders showing the expected
-> format — replace their contents with your own story stimulus and
-> transcripts before running anything for real.
+The files in `examples/` are placeholders that show the expected format. Replace their contents with your own story and transcripts first.
 
-### Option A: Python API
+### Command line
 
-```python
-from auto_sr import score_retelling
-
-story_text = open("examples/example_story.txt", encoding="utf-8").read()  # write your own stimulus here
-recall_text = open("examples/example_recall.txt", encoding="utf-8").read()  # write your own transcript here
-
-result = score_retelling(story_text, recall_text, plot=True, plot_save_path="matrix.png")
-
-print("ORS:", result["ORS"])
-print("OORS:", result["OORS"])
-# result["z_matrix"] is the 10x10 Fisher-z similarity matrix (numpy array)
-```
-
-If you are scoring many recalls against the same story, reuse a single
-embedder so the model is only loaded once:
-
-```python
-from auto_sr import LaBSEEmbedder, score_retelling
-
-embedder = LaBSEEmbedder()
-for pid, recall_text in recalls.items():
-    result = score_retelling(story_text, recall_text, embedder=embedder)
-    print(pid, result["ORS"], result["OORS"])
-```
-
-### Option B: Command line
-
-Score a single participant:
+One participant:
 
 ```bash
 python scripts/run_scoring.py single \
@@ -91,13 +48,7 @@ python scripts/run_scoring.py single \
     --outdir results/
 ```
 
-This saves, into `results/`:
-- `P01_scores.csv` — ORS and OORS
-- `P01_z_matrix.npy` / `.csv` — the full similarity matrix
-- `P01_similarity_matrix.png` — the heatmap
-
-Score a batch of participants from a CSV (columns: `id`, `recall_text`,
-optional `group`):
+Several participants, from a CSV file with the columns `id`, `recall_text`, and (optional) `group`:
 
 ```bash
 python scripts/run_scoring.py batch \
@@ -106,48 +57,89 @@ python scripts/run_scoring.py batch \
     --outdir results/
 ```
 
-This additionally saves `summary_scores.csv` (all participants) and
-`serial_position_plot.png` (diagonal similarity by story segment, with
-group means if a `group` column was provided).
+To change the number of segments, add, for example, `--num-segments 8`.
 
-## Input format notes
+### Python
 
-- **Story and recall text** should be plain text, one clause/sentence per
-  line or space-separated — segmentation is based on whitespace-separated
-  word counts, so any consistent tokenization works.
-- **Transcription**: this tool does not perform speech-to-text. Recall
-  transcripts should be prepared beforehand (e.g., via manual
-  transcription or any speech-to-text service) and manually checked for
-  transcription accuracy before scoring, as in the published study.
-- LaBSE is multilingual, so this pipeline is not limited to Korean, but
-  ORS/OORS have only been validated against manual scoring in the Korean
-  aphasia sample reported in the paper above. Validation in other
-  languages/populations is an open question for future work.
+```python
+from auto_sr import LaBSEEmbedder, score_retelling
+
+story_text = open("examples/example_story.txt", encoding="utf-8").read()
+recall_text = open("examples/example_recall.txt", encoding="utf-8").read()
+
+embedder = LaBSEEmbedder()  # reuse this when scoring many recalls
+result = score_retelling(story_text, recall_text, embedder=embedder)
+
+result["ORS"]             # Overall Recall Score
+result["segment_values"]  # segment-level correspondence values (segments 1 to 10)
+result["z_matrix"]        # 10 x 10 matrix of Fisher's z values
+```
+
+## Output files
+
+| File | Contents |
+| --- | --- |
+| `P01_scores.csv` (single) or `summary_scores.csv` (batch) | One row per participant: `ORS` and `seg_1` to `seg_10` (segment-level correspondence values) |
+| `P01_segments.csv` | The text of each story segment and recall segment, with its correspondence value |
+| `P01_z_matrix.csv` | The full similarity matrix |
+| `P01_similarity_matrix.png` | Heatmap of the matrix, with the cells used for each measure marked |
+| `segment_values_plot.png` (batch) | Segment-level correspondence values across the story, with group means if `group` is given |
+
+`P01_segments.csv` contains the participant's words. Check your ethics approval before sharing it.
+
+## Interpreting the measures
+
+- **ORS** does not depend on the order in which story content is recalled.
+- **Segment-level correspondence values** compare segments at the same relative position. Because each recall is divided according to its own word count, a value can be lower when earlier content has been omitted or compressed, when content not in the story has been added, or when story events are recalled out of order. The values show *where* correspondence weakens, not *why*. Read them together with the transcript, using `P01_segments.csv`.
+
+## Preparing transcripts
+
+- The code does not perform speech-to-text. In the study, transcripts were generated automatically and then corrected manually before scoring.
+- Use plain text (UTF-8) with words separated by spaces. Line breaks do not affect the scores.
+- LaBSE supports more than 100 languages, but the study examined these measures only in Korean-speaking people with aphasia and healthy adults, with one story.
+
+## Repository structure
+
+```
+auto_sr/
+  segmentation.py   divide a text into overlapping segments
+  embedding.py      LaBSE sentence embeddings
+  similarity.py     similarity matrix, ORS, segment-level correspondence values
+  pipeline.py       score_retelling(): all steps in one call
+  visualize.py      plots
+scripts/
+  run_scoring.py    command-line interface
+examples/           input templates
+```
 
 ## Citation
 
-If you use this code, please cite all of the following:
+If you use this code, please cite:
 
 ```bibtex
-@article{yoo2026autosr,
-  title   = {Automated Scoring of Semantic Recall and Temporal Organization in Aphasic Story Retelling Using Language Model Embeddings},
-  author  = {Yoo, Yae Rin and Lim, Yoonseob and Sung, Jee Eun},
-  journal = {American Journal of Speech-Language Pathology},
-  year    = {2026}
+@unpublished{yoo_autosr,
+  title  = {Automated Scoring of Semantic Recall and Segment-Level Correspondence in Aphasic Story Retelling Using Language Model Embeddings},
+  author = {Yoo, Yae Rin and Lim, Yoonseob and Sung, Jee Eun},
+  note   = {Manuscript submitted for publication}
 }
 
-@article{herrmann2025autosr,
+@article{herrmann2025,
   title   = {Language-agnostic, automated assessment of listeners' speech recall using large language models},
   author  = {Herrmann, Bj{\"o}rn},
-  journal = {arXiv preprint arXiv:2503.01045},
-  year    = {2025}
+  journal = {Trends in Hearing},
+  volume  = {29},
+  pages   = {23312165251347131},
+  year    = {2025},
+  doi     = {10.1177/23312165251347131}
 }
 
-@article{feng2022labse,
-  title   = {Language-agnostic BERT sentence embedding},
-  author  = {Feng, Fangxiaoyu and Yang, Yinfei and Cer, Daniel and Arivazhagan, Naveen and Wang, Wei},
-  journal = {arXiv preprint arXiv:2207.04672},
-  year    = {2022}
+@inproceedings{feng2022labse,
+  title     = {Language-agnostic {BERT} Sentence Embedding},
+  author    = {Feng, Fangxiaoyu and Yang, Yinfei and Cer, Daniel and Arivazhagan, Naveen and Wang, Wei},
+  booktitle = {Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)},
+  pages     = {878--891},
+  year      = {2022},
+  doi       = {10.18653/v1/2022.acl-long.62}
 }
 ```
 
@@ -157,13 +149,13 @@ If you use this code, please cite all of the following:
 
 ## Authors
 
-Yae Rin Yoo^a,b^, Yoonseob Lim^b^, Jee Eun Sung^a,c,d*^
+Yae Rin Yoo<sup>a,b</sup>, Yoonseob Lim<sup>b</sup>, Jee Eun Sung<sup>a,c,d,*</sup>
 
-^a^ Department of Communication Disorders, Ewha Womans University, Seoul, Republic of Korea
-^b^ Intelligence and Interaction Research Center, Korea Institute of Science and Technology, Seoul, Republic of Korea
-^c^ Department of Brain and Cognitive Sciences, Ewha Womans University, Seoul, Republic of Korea
-^d^ Ewha Brain Institute, Ewha Womans University, Seoul, Republic of Korea
+<sup>a</sup> Department of Communication Disorders, Ewha Womans University, Seoul, Republic of Korea<br>
+<sup>b</sup> Intelligence and Interaction Research Center, Korea Institute of Science and Technology, Seoul, Republic of Korea<br>
+<sup>c</sup> Department of Brain and Cognitive Sciences, Ewha Womans University, Seoul, Republic of Korea<br>
+<sup>d</sup> Ewha Brain Institute, Ewha Womans University, Seoul, Republic of Korea
 
 ## Contact
 
-Yae Rin Yoo — leader9390@ewhain.net
+Yae Rin Yoo (leader9390@ewhain.net)
